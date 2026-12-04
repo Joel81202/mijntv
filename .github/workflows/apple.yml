@@ -1,0 +1,39 @@
+name: Build Apple (iPhone, iPad, Apple TV)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Uitpakken
+        run: |
+          rm -rf bouw && mkdir bouw
+          unzip -q MijnTV-bron.zip -d bouw
+          test -d bouw/MijnTV/apple || { echo "Geen apple-map in de zip, overslaan"; exit 0; }
+
+      - name: Project maken
+        working-directory: bouw/MijnTV/apple
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Bouwen (zonder ondertekening, voor de controle)
+        working-directory: bouw/MijnTV/apple
+        run: |
+          for t in MijnTV_tvOS:appletvsimulator MijnTV_iOS:iphonesimulator MijnTVPublic_tvOS:appletvsimulator MijnTVPublic_iOS:iphonesimulator; do
+            target=${t%%:*}; sdk=${t##*:}
+            echo "::group::$target"
+            if ! xcodebuild -project MijnTV.xcodeproj -target "$target" -sdk "$sdk" -configuration Release \
+              CODE_SIGNING_ALLOWED=NO build > log.txt 2>&1; then
+              grep -E "error:|Error:" log.txt | sort -u | head -60
+              echo "::endgroup::"
+              exit 1
+            fi
+            tail -n 3 log.txt
+            echo "::endgroup::"
+          done
