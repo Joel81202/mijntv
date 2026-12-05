@@ -63,6 +63,8 @@ jobs:
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
+          # Archief eerst zonder ondertekening; bij het exporteren ondertekent Apple voor de App Store
+          # (daarvoor zijn geen geregistreerde apparaten nodig, anders dan bij een ontwikkelprofiel)
           AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
           fail=0
           for t in MijnTV_iOS:iOS MijnTV_tvOS:tvOS MijnTVPublic_iOS:iOS MijnTVPublic_tvOS:tvOS; do
@@ -70,8 +72,9 @@ jobs:
             echo "::group::$target"
             if xcodebuild -project MijnTV.xcodeproj -scheme "$target" -configuration Release \
                  -destination "generic/platform=$plat" -archivePath "out/$target.xcarchive" \
-                 DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD \
-                 $AUTH archive > log.txt 2>&1 \
+                 DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION=$BUILD \
+                 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+                 archive > log.txt 2>&1 \
                && xcodebuild -exportArchive -archivePath "out/$target.xcarchive" -exportOptionsPlist export.plist \
                  -exportPath "out/$target" $AUTH > log2.txt 2>&1; then
               echo "✅ $target staat klaar in TestFlight (build $BUILD)"
