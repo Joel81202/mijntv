@@ -34,15 +34,17 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen generate
+          # VLC (MobileVLCKit / TVVLCKit) via CocoaPods
+          pod install --repo-update
 
       - name: Controle zonder ondertekening (als er nog geen sleutels zijn)
         if: env.ASC_KEY_ID == ''
         working-directory: bouw/MijnTV/apple
         run: |
-          for t in MijnTV_tvOS:appletvsimulator MijnTV_iOS:iphonesimulator MijnTVPublic_tvOS:appletvsimulator MijnTVPublic_iOS:iphonesimulator; do
-            target=${t%%:*}; sdk=${t##*:}
+          for t in "MijnTV_tvOS:tvOS Simulator" "MijnTV_iOS:iOS Simulator" "MijnTVPublic_tvOS:tvOS Simulator" "MijnTVPublic_iOS:iOS Simulator"; do
+            target=${t%%:*}; dest=${t##*:}
             echo "::group::$target"
-            if ! xcodebuild -project MijnTV.xcodeproj -target "$target" -sdk "$sdk" -configuration Release \
+            if ! xcodebuild -workspace MijnTV.xcworkspace -scheme "$target" -destination "generic/platform=$dest" -configuration Release \
               CODE_SIGNING_ALLOWED=NO build > log.txt 2>&1; then
               grep -E "error:|Error:" log.txt | sort -u | head -60
               echo "::endgroup::"
@@ -78,7 +80,7 @@ jobs:
           for t in MijnTV_iOS:iOS MijnTV_tvOS:tvOS MijnTVPublic_iOS:iOS MijnTVPublic_tvOS:tvOS; do
             target=${t%%:*}; plat=${t##*:}
             echo "::group::$target"
-            if xcodebuild -project MijnTV.xcodeproj -scheme "$target" -configuration Release \
+            if xcodebuild -workspace MijnTV.xcworkspace -scheme "$target" -configuration Release \
                  -destination "generic/platform=$plat" -archivePath "out/$target.xcarchive" \
                  DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION=$BUILD \
                  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
