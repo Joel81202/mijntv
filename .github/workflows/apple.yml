@@ -7,6 +7,11 @@ on:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v5
 
@@ -14,7 +19,7 @@ jobs:
         run: |
           rm -rf bouw && mkdir bouw
           unzip -q MijnTV-bron.zip -d bouw
-          test -d bouw/MijnTV/apple || { echo "Geen apple-map in de zip, overslaan"; exit 0; }
+          test -d bouw/MijnTV/apple || { echo "Geen apple-map in de zip"; exit 1; }
 
       - name: Project maken
         working-directory: bouw/MijnTV/apple
@@ -22,7 +27,8 @@ jobs:
           brew install xcodegen
           xcodegen generate
 
-      - name: Bouwen (zonder ondertekening, voor de controle)
+      - name: Controle zonder ondertekening (als er nog geen sleutels zijn)
+        if: env.ASC_KEY_ID == ''
         working-directory: bouw/MijnTV/apple
         run: |
           for t in MijnTV_tvOS:appletvsimulator MijnTV_iOS:iphonesimulator MijnTVPublic_tvOS:appletvsimulator MijnTVPublic_iOS:iphonesimulator; do
@@ -37,3 +43,44 @@ jobs:
             tail -n 3 log.txt
             echo "::endgroup::"
           done
+
+      - name: Ondertekenen en naar TestFlight
+        if: env.ASC_KEY_ID != ''
+        working-directory: bouw/MijnTV/apple
+        run: |
+          mkdir -p ~/private_keys
+          KEY=~/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          BUILD=$((1000 + GITHUB_RUN_NUMBER))
+          cat > export.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY -authenticationKeyID $ASC_KEY_ID -authenticationKeyIssuerID $ASC_ISSUER_ID"
+          fail=0
+          for t in MijnTV_iOS:iOS MijnTV_tvOS:tvOS MijnTVPublic_iOS:iOS MijnTVPublic_tvOS:tvOS; do
+            target=${t%%:*}; plat=${t##*:}
+            echo "::group::$target"
+            if xcodebuild -project MijnTV.xcodeproj -scheme "$target" -configuration Release \
+                 -destination "generic/platform=$plat" -archivePath "out/$target.xcarchive" \
+                 DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic CURRENT_PROJECT_VERSION=$BUILD \
+                 $AUTH archive > log.txt 2>&1 \
+               && xcodebuild -exportArchive -archivePath "out/$target.xcarchive" -exportOptionsPlist export.plist \
+                 -exportPath "out/$target" $AUTH > log2.txt 2>&1; then
+              echo "✅ $target staat klaar in TestFlight (build $BUILD)"
+            else
+              echo "❌ $target mislukt:"
+              grep -hE "error:|Error|error " log.txt log2.txt 2>/dev/null | sort -u | head -40
+              fail=1
+            fi
+            echo "::endgroup::"
+          done
+          rm -f "$KEY"
+          exit $fail
