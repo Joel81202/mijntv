@@ -28,7 +28,18 @@ jobs:
           cd bouw/MijnTV
           chmod +x gradlew
           # Bouwt alle versies die in de zip zitten, wat er ook in staat
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          if ! ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../../bouwlog.txt; then
+            # De echte foutregels bovenaan in "Annotations" zetten (leesbaar op de telefoon)
+            {
+              grep -E "^e: |error:|ERROR:|AAPT: error|Lint found|What went wrong" ../../bouwlog.txt | grep -v "^\s*at " | sort -u | head -15
+              awk '/What went wrong:/{f=1;n=0} f{print; n++} n>6{f=0}' ../../bouwlog.txt | head -20
+            } > ../../fout.txt
+            while IFS= read -r line; do
+              [ -n "$line" ] && echo "::error::${line//%/%25}"
+            done < ../../fout.txt
+            exit 1
+          fi
           for f in $(find app/build/outputs/apk -name '*-release.apk'); do
             case "$f" in
               *michel*) naam=MijnTV.apk ;;
